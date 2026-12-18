@@ -1,8 +1,6 @@
 # Source provenance
 
-- QEMU, <https://github.com/qemu/qemu>, commit `8465b64f4f8c626e28d9a89373e4c9243ccc4be4`, version `11.2.50`. The complete `target/riscv/` tree is retained. The bare platform derives from QEMU's virt and Spike implementations, with the original copyright notices and applicable licenses preserved.
-- keycodemapdb, <https://github.com/qemu/keycodemapdb>, commit `f5772a62ec52591ff6870b7e8ef32482371f22c6`. This small BSD/GPL upstream component is used by QEMU's common input infrastructure. See its original license files for the applicable terms.
-- Meson, the upstream QEMU-vendored Meson 1.12.0 wheel. Its license resides inside the wheel distribution.
-- Numen is an external source/build dependency supplied by the user. No Numen source, proprietary kernel images, or compiled model libraries are distributed here.
+- QEMU, <https://github.com/qemu/qemu>, commit `8465b64f4f8c626e28d9a89373e4c9243ccc4be4`, version `11.2.50`. The RISC-V CPU, decoders, translators, machine state, CSR implementations and RISC-V KVM sources are derived from this revision. Architecture dump and monitor command hooks were removed. The bare board draws on QEMU's virt and Spike implementations.
+- Meson 1.12.0, the QEMU-vendored wheel in `src/python/wheels/`. Its license is included inside the wheel.
 
-This derivative was assembled with AI-assisted code adaptation, tests and documentation. It is an independent project and is not submitted as a change to upstream QEMU.
+Original copyright notices and applicable licenses are preserved. See `COPYING`, `COPYING.LIB`, `LICENSE` and the notices in individual source files. The standalone project contains adapted QEMU code and is independent of upstream QEMU.

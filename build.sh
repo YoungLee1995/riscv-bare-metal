@@ -10,11 +10,12 @@ if [ ! -f "$build/build.ninja" ] || [ "${1:-}" = --reconfigure ]; then
     if [ "$(uname -m)" = riscv64 ]; then
         kvm=--enable-kvm
     fi
-    "$root/configure" --target-list=riscv32-softmmu,riscv64-softmmu \
+    "$root/src/configure" --target-list=riscv32-softmmu,riscv64-softmmu \
         --without-default-features --without-default-devices --enable-tcg "$kvm" \
         --enable-fdt=system --disable-docs --disable-tools --disable-guest-agent \
         --disable-tests --disable-download --disable-install-blobs --disable-containers \
-        --disable-werror --with-pkgversion=riscv-bare-metal
+        --extra-cflags="-ffunction-sections -fdata-sections" \
+        --extra-ldflags="-Wl,--gc-sections" --disable-werror --with-pkgversion=riscv-bare-metal
 fi
 ninja -C "$build" -j "${JOBS:-$(getconf _NPROCESSORS_ONLN)}" \
     qemu-system-riscv32 qemu-system-riscv64
