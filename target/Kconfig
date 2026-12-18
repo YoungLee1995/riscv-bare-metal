@@ -1,0 +1,4 @@
+source riscv/Kconfig
+
+config TARGET_BIG_ENDIAN
+    bool

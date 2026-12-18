@@ -1,0 +1,28 @@
+source riscv/Kconfig
+
+config DEVICE_TREE
+    bool
+    depends on FDT
+
+config HTIF
+    bool
+config SERIAL
+    bool
+config SERIAL_MM
+    bool
+    select SERIAL
+config MSI_NONBROKEN
+    bool
+config RISCV_ACLINT
+    bool
+config RISCV_APLIC
+    bool
+    select MSI_NONBROKEN
+config RISCV_IMSIC
+    bool
+    select MSI_NONBROKEN
+config SIFIVE_PLIC
+    bool
+    select MSI_NONBROKEN
+config SIFIVE_TEST
+    bool
