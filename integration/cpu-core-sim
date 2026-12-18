@@ -27,6 +27,8 @@ def machine_value(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=["nes", "grid", "cluster", "full"], required=True)
+    parser.add_argument("--abi", type=int, choices=[2, 3], default=2,
+                        help="2: native CP FIFO, 3: 128-byte scheduling tables")
     parser.add_argument("--bits", choices=[32, 64], type=int, default=64)
     parser.add_argument("--cluster-id", choices=range(5), type=int,
                         help="run only the selected Cluster Manager")
@@ -34,7 +36,7 @@ def main():
                         help="one common ELF/BIN, or one path in hart order per core")
     parser.add_argument("--image", type=existing_path, help="initial raw Numen DDR image")
     parser.add_argument("--input", action="append", nargs=2, metavar=("HART", "PACKET_FILE"),
-                        default=[], help="inject a native 64-byte packet stream at boot")
+                        default=[], help="inject a packet stream matching the selected ABI at boot")
     parser.add_argument("--output", type=Path, help="save final Numen DDR to a raw file")
     parser.add_argument("--config", type=existing_path, default=ROOT / "integration/config/numen.json")
     parser.add_argument("--build-dir", type=Path, default=Path(os.getenv("BUILD_DIR", ROOT / "build")))
@@ -70,13 +72,13 @@ def main():
                 path = existing_path(path)
             except (ValueError, argparse.ArgumentTypeError) as error:
                 parser.error(str(error))
-            if hart < 0 or hart >= count or path.stat().st_size % 64:
+            if hart < 0 or hart >= count or path.stat().st_size % (128 if args.abi == 3 else 64):
                 parser.error(f"invalid hart or native packet stream: {hart}, {path}")
             lines.append(f"{hart}\t{path}\n")
         inputs.write_text("".join(lines))
         props = {
             "numen-bridge": bridge, "numen-config": args.config,
-            "numen-scenario": args.scenario, "numen-firmwares": manifest,
+            "numen-scenario": args.scenario, "numen-firmwares": manifest, "numen-abi": args.abi,
             "numen-inputs": inputs, "numen-cluster": args.cluster_id or 0,
         }
         if args.image:

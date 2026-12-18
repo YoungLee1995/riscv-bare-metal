@@ -3,6 +3,7 @@
 #define RBM_NUMEN_BRIDGE_H
 
 #include "numen_queue.h"
+#include "schedule_abi.h"
 #include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
@@ -18,18 +19,22 @@ typedef struct RbmNumenOptions {
     uint32_t scenario;
     uint32_t cores;
     uint32_t cluster_id;
+    uint32_t abi;
 } RbmNumenOptions;
 
+#define RBM_NUMEN_BRIDGE_VERSION 3
+typedef uint32_t (*RbmNumenInterfaceVersion)(void);
 typedef void *(*RbmNumenCreate)(const RbmNumenOptions *, char *, size_t);
-typedef int (*RbmNumenAccess)(void *, int registers, int write, uint64_t offset,
+typedef int (*RbmNumenAccess)(void *, int region, uint32_t hart, int write, uint64_t offset,
                              uint8_t *, size_t, char *, size_t);
 typedef int (*RbmNumenInject)(void *, uint32_t, const uint8_t *, size_t, char *, size_t);
 typedef int (*RbmNumenProgress)(void *, char *, size_t);
 typedef uint32_t (*RbmNumenIrqs)(void *);
 typedef int (*RbmNumenDestroy)(void *, char *, size_t);
 
+uint32_t rbm_numen_interface_version(void);
 void *rbm_numen_create(const RbmNumenOptions *, char *, size_t);
-int rbm_numen_access(void *, int, int, uint64_t, uint8_t *, size_t, char *, size_t);
+int rbm_numen_access(void *, int, uint32_t, int, uint64_t, uint8_t *, size_t, char *, size_t);
 int rbm_numen_inject(void *, uint32_t, const uint8_t *, size_t, char *, size_t);
 int rbm_numen_progress(void *, char *, size_t);
 uint32_t rbm_numen_irqs(void *);

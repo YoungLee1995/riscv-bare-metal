@@ -62,6 +62,7 @@ struct BareState {
     char *numen_inputs;
     char *numen_output;
     uint32_t numen_cluster;
+    uint32_t numen_abi;
     uint64_t numen_fdt;
     MemoryRegion *core_ram;
     MemoryRegion *core_alias;
@@ -202,6 +203,24 @@ static void bare_create_fdt(BareState *s)
         qemu_fdt_setprop_sized_cells(fdt, node, "reg",
             2, RBM_NUMEN_REG_BASE, 2, RBM_NUMEN_REG_BYTES,
             2, RBM_NUMEN_SHARED_BASE, 2, RBM_NUMEN_SHARED_BYTES);
+        if (s->numen_abi == RBM_SCHED_ABI) {
+            uint32_t regs[(2 + RBM_SCHED_PARTITIONS * 3) * 4] = { 0 };
+            const uint32_t bases[] = {RBM_SCHED_GRID_BASE, RBM_SCHED_CLUSTER_BASE,
+                                      RBM_SCHED_BLOCK_BASE};
+            regs[1] = cpu_to_be32(RBM_NUMEN_REG_BASE);
+            regs[3] = cpu_to_be32(RBM_NUMEN_REG_BYTES);
+            regs[5] = cpu_to_be32(RBM_NUMEN_SHARED_BASE);
+            regs[7] = cpu_to_be32(RBM_NUMEN_SHARED_BYTES);
+            for (unsigned p = 0; p < RBM_SCHED_PARTITIONS; ++p) {
+                for (unsigned kind = 0; kind < G_N_ELEMENTS(bases); ++kind) {
+                    unsigned i = (2 + p * G_N_ELEMENTS(bases) + kind) * 4;
+                    regs[i + 1] = cpu_to_be32(bases[kind] + p * RBM_SCHED_PARTITION_STRIDE);
+                    regs[i + 3] = cpu_to_be32(RBM_SCHED_APERTURE);
+                }
+            }
+            qemu_fdt_setprop(fdt, node, "reg", regs, sizeof(regs));
+            qemu_fdt_setprop_cell(fdt, node, "numen,abi", RBM_SCHED_ABI);
+        }
         uint32_t interrupts[RBM_NUMEN_MAX_CORES];
         for (int i = 0; i < harts; ++i) {
             interrupts[i] = cpu_to_be32(RBM_NUMEN_IRQ_BASE + i);
@@ -410,6 +429,7 @@ static void bare_init(MachineState *ms)
         if (!s->numen_config || (!s->numen_firmwares && !image) ||
             (s->numen_firmwares && image) || kvm_enabled() ||
             s->aia != AIA_TYPE_NONE || s->htif ||
+            (s->numen_abi != RBM_NUMEN_ABI_VERSION && s->numen_abi != RBM_SCHED_ABI) ||
             (scenario != RBM_NUMEN_SCENARIO_CLUSTER && s->numen_cluster) ||
             (scenario == RBM_NUMEN_SCENARIO_NES && count != 1) ||
             (scenario == RBM_NUMEN_SCENARIO_GRID && count != 4) ||
@@ -457,6 +477,7 @@ static void bare_init(MachineState *ms)
             .scenario = scenario,
             .cores = ms->smp.cpus,
             .cluster_id = s->numen_cluster,
+            .abi = s->numen_abi,
         };
         numen_link_create(mem, s->numen_bridge, &options, irqs);
     }
@@ -629,6 +650,7 @@ static void bare_set_numen_output(Object *obj, const char *value, Error **errp)
 static void bare_instance_init(Object *obj)
 {
     BARE_MACHINE(obj)->ram_base = BARE_RAM_BASE;
+    BARE_MACHINE(obj)->numen_abi = RBM_NUMEN_ABI_VERSION;
 }
 
 static void bare_class_init(ObjectClass *oc, const void *data)
@@ -659,6 +681,8 @@ static void bare_class_init(ObjectClass *oc, const void *data)
                                   bare_set_numen_inputs);
     object_class_property_add_str(oc, "numen-output", bare_get_numen_output,
                                   bare_set_numen_output);
+    object_class_property_add_uint32_ptr(oc, "numen-abi", offsetof(BareState, numen_abi),
+                                         OBJ_PROP_FLAG_READWRITE);
     object_class_property_add_uint32_ptr(oc, "numen-cluster", offsetof(BareState, numen_cluster),
                                          OBJ_PROP_FLAG_READWRITE);
     object_class_property_add_bool(oc, "htif", bare_get_htif, bare_set_htif);

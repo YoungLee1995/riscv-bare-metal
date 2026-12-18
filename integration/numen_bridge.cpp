@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "numen_bridge.h"
+#include "schedule_model.h"
+#include "numen/config/config_loader.h"
 
 #include <array>
 #include <cstdio>
@@ -69,10 +71,20 @@ uint32_t queue_offset(unsigned hart, unsigned kind, uint32_t cursor,
            cursor % RBM_NUMEN_RING_SLOTS * stride;
 }
 
+numen::NumenApi create_api(const RbmNumenOptions &options)
+{
+    if (options.abi == RBM_SCHED_ABI) {
+        auto config = numen::load_config(options.config);
+        config["blocks"]["dispatcher"] = numen::ConfigNode(std::string("firmware_block_dispatch"));
+        return numen::NumenApi::create(std::move(config));
+    }
+    return numen::NumenApi::create(options.config);
+}
+
 class Model {
 public:
     explicit Model(const RbmNumenOptions &opts)
-        : api(numen::NumenApi::create(opts.config)),
+        : api(create_api(opts)),
           ring(numen::resolve_queues(api.config())),
           scenario(opts.scenario), cores(opts.cores),
           output(opts.output ? opts.output : "")
@@ -101,6 +113,9 @@ public:
             throw std::runtime_error("Numen global memory must cover the 16 MiB DDR aperture");
         }
         configure_cores(opts.cluster_id);
+        if (opts.abi == RBM_SCHED_ABI) {
+            scheduler = std::make_unique<ScheduleModel>(api, ring, opts);
+        }
         pending.reserve(RBM_NUMEN_MAX_CORES * RBM_NUMEN_RING_SLOTS);
         if (opts.image) {
             load_image(opts.image);
@@ -118,10 +133,14 @@ public:
                     size);
     }
 
-    void access(bool registers, bool write, uint64_t offset, uint8_t *data,
-                size_t size)
+    void access(int region, uint32_t hart, bool write, uint64_t offset,
+                uint8_t *data, size_t size)
     {
-        if (registers) {
+        if (scheduler && region != RBM_NUMEN_ACCESS_DDR) {
+            scheduler->access(region, hart, write, offset, data, size);
+            return;
+        }
+        if (region == RBM_NUMEN_ACCESS_REG) {
             if (size != 4 || offset % 4 || offset >= RBM_NUMEN_REG_BYTES) {
                 throw std::runtime_error("unaligned integration register access");
             }
@@ -131,7 +150,8 @@ public:
                 write_le32(data, read_reg(offset));
             }
         } else {
-            if (offset >= RBM_NUMEN_SHARED_BYTES ||
+            if (region != RBM_NUMEN_ACCESS_DDR ||
+                offset >= RBM_NUMEN_SHARED_BYTES ||
                 size > RBM_NUMEN_SHARED_BYTES - offset) {
                 throw std::runtime_error("access outside Numen DDR aperture");
             }
@@ -145,6 +165,10 @@ public:
 
     void inject(unsigned hart, const uint8_t *bytes, size_t size)
     {
+        if (scheduler) {
+            scheduler->inject(hart, bytes, size);
+            return;
+        }
         if (fatal || hart >= cores.size() || !size || size % RBM_NUMEN_PACKET_BYTES) {
             throw std::runtime_error("invalid firmware packet injection");
         }
@@ -169,6 +193,9 @@ public:
 
     uint32_t irqs() const
     {
+        if (scheduler) {
+            return scheduler->irqs();
+        }
         uint32_t mask = 0;
         for (unsigned hart = 0; hart < cores.size(); ++hart) {
             if (fatal || irq(cores[hart])) {
@@ -180,6 +207,9 @@ public:
 
     bool progress()
     {
+        if (scheduler) {
+            return scheduler->progress();
+        }
         if (fatal || pending.empty()) {
             return false;
         }
@@ -198,6 +228,10 @@ public:
 
     void fail()
     {
+        if (scheduler) {
+            scheduler->fail();
+            return;
+        }
         fatal = true;
         for (const auto &job : pending) {
             complete(job, RBM_NUMEN_FAILED);
@@ -234,6 +268,7 @@ private:
     uint32_t busy_ccs = 0;
     bool fatal = false;
     std::string output;
+    std::unique_ptr<ScheduleModel> scheduler;
 
     void configure_cores(uint32_t cluster)
     {
@@ -579,17 +614,23 @@ private:
             if (!packets) {
                 throw std::runtime_error("cannot open input packet file");
             }
-            Packet packet{};
-            while (packets.read(reinterpret_cast<char *>(packet.data()), sizeof(packet))) {
-                inject(hart, reinterpret_cast<const uint8_t *>(packet.data()), sizeof(packet));
+            std::array<uint8_t, RBM_SCHED_PACKET_BYTES> packet{};
+            size_t bytes = scheduler ? RBM_SCHED_PACKET_BYTES : RBM_NUMEN_PACKET_BYTES;
+            while (packets.read(reinterpret_cast<char *>(packet.data()), bytes)) {
+                inject(hart, packet.data(), bytes);
             }
             if (packets.gcount() || !packets.eof()) {
-                throw std::runtime_error("input packet file is not a 64-byte packet stream");
+                throw std::runtime_error("input packet file does not match the selected ABI packet size");
             }
         }
     }
 };
 } // namespace
+
+extern "C" uint32_t rbm_numen_interface_version(void)
+{
+    return RBM_NUMEN_BRIDGE_VERSION;
+}
 
 extern "C" void *rbm_numen_create(const RbmNumenOptions *options, char *error,
                                    size_t size)
@@ -602,12 +643,12 @@ extern "C" void *rbm_numen_create(const RbmNumenOptions *options, char *error,
     }
 }
 
-extern "C" int rbm_numen_access(void *opaque, int registers, int write,
+extern "C" int rbm_numen_access(void *opaque, int region, uint32_t hart, int write,
                                 uint64_t offset, uint8_t *data, size_t bytes,
                                 char *error, size_t size)
 {
     try {
-        static_cast<Model *>(opaque)->access(registers, write, offset, data, bytes);
+        static_cast<Model *>(opaque)->access(region, hart, write, offset, data, bytes);
         return 0;
     } catch (const std::exception &ex) {
         set_error(error, size, ex.what());
@@ -634,7 +675,11 @@ extern "C" int rbm_numen_progress(void *opaque, char *error, size_t size)
         return model->progress() ? 1 : 0;
     } catch (const std::exception &ex) {
         set_error(error, size, ex.what());
-        model->fail();
+        try {
+            model->fail();
+        } catch (const std::exception &) {
+            // Keep the original execution error within the C ABI.
+        }
         return -1;
     }
 }

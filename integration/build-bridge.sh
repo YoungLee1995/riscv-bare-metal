@@ -16,6 +16,7 @@ mkdir -p "$(dirname "$output")"
 ${CXX:-c++} -std=c++17 -O2 -shared -fPIC -pthread -Wall -Wextra \
     -I"$NUMEN_ROOT/include" -I"$NUMEN_ROOT/src" \
     -I"$NUMEN_ROOT/src/isa/sirius_isa_v1" -I"$NUMEN_BUILD/gen/isa/sirius_isa_v1" \
-    "$root/integration/numen_bridge.cpp" \
+    "$root/integration/numen_bridge.cpp" "$root/integration/schedule_model.cpp" \
+    "$root/integration/firmware_dispatcher.cpp" \
     -Wl,--whole-archive "$NUMEN_BUILD/libnumen_core.a" -Wl,--no-whole-archive \
     "$NUMEN_BUILD/libnumen_softfloat.a" -Wl,--exclude-libs,ALL -o "$output"

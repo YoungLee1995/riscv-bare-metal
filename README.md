@@ -148,6 +148,22 @@ RV32/RV64 固件通过 `0x11000000 + Numen地址` 查看对应字节，
 详细寄存器、队列协议、在线工具链接口及真实硬件 ABI 待对齐事项见
 [固件集成接口说明](integration/README.md)。
 
+### 128 字节多级调度接口（ABI 3）
+
+`--abi 3` 启用 NES / DBC / HWQ → Grid → Cluster → Block 多级任务表及
+实际 Numen CC 执行。Grid/Cluster 各支持四个 entry，Block 每 CC 支持两个 entry；
+固件通过各级 MMIO 下发控制、槽位状态和 PLIC IRQ 完成逐级调度与回收。
+
+```sh
+integration/cpu-core-sim --abi 3 --scenario full --bits 64 \
+    --firmware full-scenario.elf --image ddr.bin --input 0 packets128.bin
+```
+
+固件需按 hart 角色实现相应调度，可复用同一 ELF 或逐 hart 指定镜像。
+实际表基址、已确认位域、暂定寄存器偏移、128 字节 packet 转换方式以及
+待补充的 R1/R2/R3/R4/R5/R6 硬件资料清单见
+[ABI 3 多级调度接口说明](integration/SCHEDULE_ABI.md)。
+
 ## 3. 验证
 
 ```sh
@@ -160,7 +176,8 @@ SMP、Sv32/Sv39、APLIC/IMSIC 和 HTIF。联合测试使用 Numen 自身汇编�
 向量内核、原生 CP packet 和独立 RISC-V 测试固件，覆盖 NES、四 GM、五 CM、
 独立 Tiny Cluster、10 核全链路、队列回绕/回压、定向中断，及 QMP 在线数据写入、
 任务注入、读回结果和非法请求处理。测试内核还通过 Numen CSR 读回执行 CC ID
-与总 CC 数量，核对固件选择的实际计算位置。
+与总 CC 数量，核对固件选择的实际计算位置。ABI 3 回归进一步验证 128 字节 HWQ
+及任务表、跨层拆分、原始几何、四槽回压、CC 两槽与乱序退休、故障反馈。
 
 ## 4. 源码与许可证
 

@@ -2372,7 +2372,7 @@
 #
 # @hart: Target hart index in the firmware session.
 #
-# @packets: Concatenated 64-byte packets in hexadecimal.
+# @packets: Concatenated packets in hex for the selected ABI.
 #
 # Features:
 # @unstable: Firmware integration ABI is experimental.

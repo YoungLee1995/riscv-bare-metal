@@ -1,5 +1,8 @@
 # 固件联合仿真接口（ABI v2）
 
+ABI 3 的 128 字节三级任务表、DBC/HWQ、逐级派发及真实寄存器位域对齐进度，
+请参阅 [多级调度接口及待补硬件资料](SCHEDULE_ABI.md)。本文描述兼容保留的 ABI 2。
+
 ## 实现范围
 
 一个设备会话对应一个 QEMU system 进程、一个 Numen world 和若干独立 CPU Core。
@@ -145,7 +148,7 @@ with NumenClient("/tmp/sim.sock") as sim:
 仍需由固件和硬件团队提供并确认。集成 ABI v2 的 MMIO/队列布局是用于联调的
 暂定接口。正式硬件 ABI 接入时将对齐真实地址、位域、中断和任务表槽位状态。
 
-后续扩展项包括 Grid→多个 Cluster→多个 Block 的多槽位细粒度拆分和退休、
-异构物理 Cluster 的原生 Numen 建模、非 kernel CP packet 与 DBC/HWQ 完整硬件语义、
+ABI 3 已实现多级任务拆分、槽位状态与 128 B packet 的联调接口。后续待深化
+异构物理 Cluster 的原生 Numen 建模、非 kernel CP packet 与正式 DBC/HWQ 硬件语义、
 2/4 CC 组合派发、不同 XLEN 的混合固件部署、联合 reset/快照和共享 DDR 快速路径。
 当前 TCG 单线程/多线程均可运行，集成模式以 PLIC 与小端固件为验证主路径。

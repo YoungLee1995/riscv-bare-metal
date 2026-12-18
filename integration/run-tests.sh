@@ -46,3 +46,4 @@ ${CXX:-c++} -std=c++17 -O2 -I"$NUMEN_ROOT/include" -I"$NUMEN_ROOT/src" \
     "$NUMEN_BUILD/libnumen_softfloat.a" -pthread -o "$out/make_packets"
 "$out/make_packets" "$out"
 python3 "$root/integration/tests/run_scenarios.py" "$out"
+python3 "$root/integration/tests/run_schedule.py" "$out"
