@@ -1,0 +1,48 @@
+{
+  "cfg_ver": 1,
+  "isa": "sirius_isa_v1",
+  "topology": {
+    "num_clusters": 17,
+    "num_ccs_per_cluster": 1,
+    "num_ces_per_cc": 4,
+    "num_queues": 32
+  },
+  "warp": {
+    "lanes": 32,
+    "vgpr_count": 32,
+    "sgpr_count": 32
+  },
+  "ce": {
+    "vrf_kb": 64,
+    "sgpr_file_count": 1024,
+    "max_warps_per_ce": 8
+  },
+  "blocks": {
+    "cp": "cp_hw",
+    "addressing": "core_va_system_pa",
+    "scheduler": "warp_rr_v0",
+    "dispatcher": "round_robin_v0",
+    "dispatch_manager": "cluster_rr_v0",
+    "cc": "basic_v0",
+    "decoder": "sirius_isa_v1",
+    "tensor_core": "host_simd_v1",
+    "memory": "flat_v1",
+    "mmu": "passthrough",
+    "dma": "copy_v0"
+  },
+  "run": {
+    "profile": "deterministic",
+    "host_threads": 1,
+    "trace": "none"
+  },
+  "memory_map": {
+    "global": {
+      "base": "0x0",
+      "size": "16M"
+    }
+  },
+  "queues": {
+    "base": "0x100000",
+    "queue_size": "4K"
+  }
+}

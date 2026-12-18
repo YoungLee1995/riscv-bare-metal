@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Launch one firmware simulation session for the selected device roles."""
+import argparse
+import os
+import signal
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def existing_path(value):
+    path = Path(value).resolve()
+    if not path.is_file() or "\n" in str(path) or "\t" in str(path):
+        raise argparse.ArgumentTypeError(f"invalid input file: {value}")
+    return path
+
+
+def machine_value(value):
+    # QEMU key=value option syntax escapes commas by doubling them.
+    return str(value).replace(",", ",,")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scenario", choices=["nes", "grid", "cluster", "full"], required=True)
+    parser.add_argument("--bits", choices=[32, 64], type=int, default=64)
+    parser.add_argument("--cluster-id", choices=range(5), type=int,
+                        help="run only the selected Cluster Manager")
+    parser.add_argument("--firmware", action="append", type=existing_path, required=True,
+                        help="one common ELF/BIN, or one path in hart order per core")
+    parser.add_argument("--image", type=existing_path, help="initial raw Numen DDR image")
+    parser.add_argument("--input", action="append", nargs=2, metavar=("HART", "PACKET_FILE"),
+                        default=[], help="inject a native 64-byte packet stream at boot")
+    parser.add_argument("--output", type=Path, help="save final Numen DDR to a raw file")
+    parser.add_argument("--config", type=existing_path, default=ROOT / "integration/config/numen.json")
+    parser.add_argument("--build-dir", type=Path, default=Path(os.getenv("BUILD_DIR", ROOT / "build")))
+    parser.add_argument("--private-ram", default="4M", help="private RAM capacity per hart")
+    parser.add_argument("--single-thread", action="store_true", help="use single-thread TCG")
+    parser.add_argument("--qmp", type=Path, help="UNIX socket for live toolchain requests")
+    parser.add_argument("--paused", action="store_true", help="start CPUs paused for QMP setup")
+    parser.add_argument("--timeout", type=float, help="timeout in seconds")
+    args = parser.parse_args()
+    if args.cluster_id is not None and args.scenario != "cluster":
+        parser.error("--cluster-id is only valid for the cluster scenario")
+    if args.paused and not args.qmp:
+        parser.error("--paused requires --qmp")
+    count = {"nes": 1, "grid": 4, "cluster": 5, "full": 10}[args.scenario]
+    if args.cluster_id is not None:
+        count = 1
+    paths = args.firmware * count if len(args.firmware) == 1 else args.firmware
+    if len(paths) != count:
+        parser.error(f"expected 1 or {count} firmware images")
+    build = args.build_dir.resolve()
+    executable = build / f"qemu-system-riscv{args.bits}"
+    bridge = build / "libnumen_bridge.so"
+    if not executable.is_file() or not bridge.is_file():
+        parser.error("build the integrated simulator with make numen first")
+    with tempfile.TemporaryDirectory(prefix="cpu-core-sim-") as temporary:
+        manifest = Path(temporary) / "firmwares.txt"
+        manifest.write_text("".join(f"{path}\n" for path in paths))
+        inputs = Path(temporary) / "inputs.tsv"
+        lines = []
+        for hart, path in args.input:
+            try:
+                hart = int(hart)
+                path = existing_path(path)
+            except (ValueError, argparse.ArgumentTypeError) as error:
+                parser.error(str(error))
+            if hart < 0 or hart >= count or path.stat().st_size % 64:
+                parser.error(f"invalid hart or native packet stream: {hart}, {path}")
+            lines.append(f"{hart}\t{path}\n")
+        inputs.write_text("".join(lines))
+        props = {
+            "numen-bridge": bridge, "numen-config": args.config,
+            "numen-scenario": args.scenario, "numen-firmwares": manifest,
+            "numen-inputs": inputs, "numen-cluster": args.cluster_id or 0,
+        }
+        if args.image:
+            props["numen-image"] = args.image
+        output = None
+        if args.output:
+            output = args.output.resolve()
+            if output.exists():
+                parser.error("--output already exists; select a fresh result file")
+            props["numen-output"] = output
+        machine = "bare," + ",".join(f"{key}={machine_value(value)}" for key, value in props.items())
+        command = [str(executable), "-M", machine, "-smp", str(count),
+                   "-m", args.private_ram, "-nographic", "-monitor", "none",
+                   "-no-reboot", "-accel", f"tcg,thread={'single' if args.single_thread else 'multi'}"]
+        if args.qmp:
+            socket = args.qmp.resolve()
+            if socket.exists():
+                parser.error("--qmp socket already exists")
+            command += ["-qmp", f"unix:{machine_value(socket)},server=on,wait=off"]
+        if args.paused:
+            command += ["-S"]
+        process = subprocess.Popen(command, cwd=ROOT / "third_party/numen")
+
+        def relay(signum, _frame):
+            if process.poll() is None:
+                process.send_signal(signum)
+
+        handlers = {sig: signal.signal(sig, relay) for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            returncode = process.wait(timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            return 124
+        finally:
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+        if returncode == 0 and output and (
+            not output.is_file() or output.stat().st_size != 0x1000000
+        ):
+            print("Numen DDR result was not saved", file=sys.stderr)
+            return 1
+        return 128 - returncode if returncode < 0 else returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

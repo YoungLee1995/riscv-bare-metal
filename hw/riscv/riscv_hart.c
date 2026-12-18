@@ -118,9 +118,10 @@ static bool riscv_hart_realize(RISCVHartArrayState *s, int idx,
     qdev_prop_set_uint64(DEVICE(&s->harts[idx]), "resetvec", s->resetvec);
 
     /* Use private memory instead of system_memory if provided */
-    if (s->memory) {
+    MemoryRegion *memory = s->hart_memory ? &s->hart_memory[idx] : s->memory;
+    if (memory) {
         object_property_set_link(OBJECT(&s->harts[idx]), "memory",
-                                 OBJECT(s->memory), &error_abort);
+                                 OBJECT(memory), &error_abort);
     }
 
     if (s->harts[idx].cfg.ext_smrnmi) {

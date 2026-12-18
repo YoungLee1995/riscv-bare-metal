@@ -58,6 +58,9 @@ struct SiFivePLICState {
     uint32_t *pending;
     uint32_t *claimed;
     uint32_t *enable;
+    /* Optional board-assigned, level-triggered sources. */
+    uint32_t *firmware_irq_hart;
+    bool *firmware_irq_level;
 
     /* config */
     char *hart_config;
@@ -76,6 +79,8 @@ struct SiFivePLICState {
     qemu_irq *s_external_irqs;
 };
 
+void sifive_plic_route_firmware_irq(DeviceState *dev, unsigned source,
+                                    unsigned hartid);
 DeviceState *sifive_plic_create(MemoryRegion *container,
     hwaddr addr, char *hart_config, uint32_t num_harts,
     uint32_t hartid_base, uint32_t num_sources,

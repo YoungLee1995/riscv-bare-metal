@@ -72,6 +72,15 @@ static void sifive_plic_set_claimed(SiFivePLICState *plic, int irq, bool level)
     atomic_set_masked(&plic->claimed[irq >> 5], 1 << (irq & 31), -!!level);
 }
 
+static bool sifive_plic_source_allowed(SiFivePLICState *plic,
+                                        unsigned source, unsigned addrid)
+{
+    unsigned hart = plic->firmware_irq_hart[source];
+    return hart == UINT32_MAX ||
+        (plic->addr_config[addrid].hartid == hart &&
+         plic->addr_config[addrid].mode == PLICMode_M);
+}
+
 static uint32_t sifive_plic_claimed(SiFivePLICState *plic, uint32_t addrid)
 {
     uint32_t max_irq = 0;
@@ -102,7 +111,8 @@ static uint32_t sifive_plic_claimed(SiFivePLICState *plic, uint32_t addrid)
             uint32_t prio = plic->source_priority[irq];
             int enabled = pending_enabled_not_claimed & (1 << j);
 
-            if (enabled && prio > max_prio) {
+            if (enabled && prio > max_prio &&
+                sifive_plic_source_allowed(plic, irq, addrid)) {
                 max_irq = irq;
                 max_prio = prio;
             }
@@ -219,6 +229,7 @@ static void sifive_plic_write(void *opaque, hwaddr addr, uint64_t value,
 
         if (wordid < plic->bitfield_words) {
             plic->enable[addrid * plic->bitfield_words + wordid] = value;
+            sifive_plic_update(plic);
         } else {
             qemu_log_mask(LOG_GUEST_ERROR,
                           "%s: Invalid enable write 0x%" HWADDR_PRIx "\n",
@@ -244,8 +255,12 @@ static void sifive_plic_write(void *opaque, hwaddr addr, uint64_t value,
                 sifive_plic_update(plic);
             }
         } else if (contextid == 4) {
-            if (value < plic->num_sources) {
+            if (value < plic->num_sources &&
+                sifive_plic_source_allowed(plic, value, addrid)) {
                 sifive_plic_set_claimed(plic, value, false);
+                if (plic->firmware_irq_level[value]) {
+                    sifive_plic_set_pending(plic, value, true);
+                }
                 sifive_plic_update(plic);
             }
         } else {
@@ -280,6 +295,11 @@ static void sifive_plic_reset(DeviceState *dev)
     memset(s->pending, 0, sizeof(uint32_t) * s->bitfield_words);
     memset(s->claimed, 0, sizeof(uint32_t) * s->bitfield_words);
     memset(s->enable, 0, sizeof(uint32_t) * s->num_enables);
+    for (i = 0; i < s->num_sources; i++) {
+        if (s->firmware_irq_level[i]) {
+            sifive_plic_set_pending(s, i, true);
+        }
+    }
 
     for (i = 0; i < s->num_harts; i++) {
         qemu_set_irq(s->m_external_irqs[i], 0);
@@ -354,10 +374,25 @@ static void sifive_plic_irq_request(void *opaque, int irq, int level)
 {
     SiFivePLICState *s = opaque;
 
-    if (level > 0) {
+    if (s->firmware_irq_hart[irq] != UINT32_MAX) {
+        s->firmware_irq_level[irq] = level > 0;
+        if (level > 0 && !(s->claimed[irq >> 5] & (1u << (irq & 31)))) {
+            sifive_plic_set_pending(s, irq, true);
+        }
+        sifive_plic_update(s);
+    } else if (level > 0) {
         sifive_plic_set_pending(s, irq, true);
         sifive_plic_update(s);
     }
+}
+
+void sifive_plic_route_firmware_irq(DeviceState *dev, unsigned source,
+                                    unsigned hartid)
+{
+    SiFivePLICState *s = SIFIVE_PLIC(dev);
+    g_assert(source > 0 && source < s->num_sources);
+    g_assert(hartid >= s->hartid_base && hartid - s->hartid_base < s->num_harts);
+    s->firmware_irq_hart[source] = hartid;
 }
 
 static void sifive_plic_realize(DeviceState *dev, Error **errp)
@@ -383,6 +418,12 @@ static void sifive_plic_realize(DeviceState *dev, Error **errp)
     s->pending = g_new0(uint32_t, s->bitfield_words);
     s->claimed = g_new0(uint32_t, s->bitfield_words);
     s->enable = g_new0(uint32_t, s->num_enables);
+
+    s->firmware_irq_hart = g_new(uint32_t, s->num_sources);
+    s->firmware_irq_level = g_new0(bool, s->num_sources);
+    for (i = 0; i < s->num_sources; i++) {
+        s->firmware_irq_hart[i] = UINT32_MAX;
+    }
 
     qdev_init_gpio_in(dev, sifive_plic_irq_request, s->num_sources);
 

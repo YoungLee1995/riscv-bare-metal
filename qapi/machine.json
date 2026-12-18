@@ -2317,3 +2317,67 @@
 # Since: 1.2
 ##
 { 'command': 'query-cpu-definitions', 'returns': ['CpuDefinitionInfo'] }
+
+##
+# @NumenReadResult:
+#
+# Firmware bus read result.
+#
+# @data: Hexadecimal byte string in address order.
+#
+# Since: 11.2
+##
+{ 'struct': 'NumenReadResult', 'data': { 'data': 'str' } }
+
+##
+# @x-numen-read:
+#
+# Read bytes from the firmware register or shared DDR aperture.
+#
+# @address: Guest physical address.
+#
+# @length: Number of bytes to read (up to 65536).
+#
+# Returns: Hexadecimal representation of the bytes, in address order.
+#
+# Features:
+# @unstable: Firmware integration ABI is experimental.
+#
+# Since: 11.2
+##
+{ 'command': 'x-numen-read', 'data': { 'address': 'uint64', 'length': 'uint32' },
+  'returns': 'NumenReadResult', 'features': [ 'unstable' ] }
+
+##
+# @x-numen-write:
+#
+# Write bytes to the firmware register or shared DDR aperture.
+#
+# @address: Guest physical address.
+#
+# @data: Bytes in hexadecimal, in address order.
+#
+# Features:
+# @unstable: Firmware integration ABI is experimental.
+#
+# Since: 11.2
+##
+{ 'command': 'x-numen-write', 'data': { 'address': 'uint64', 'data': 'str' },
+  'features': [ 'unstable' ] }
+
+##
+# @x-numen-inject:
+#
+# Deliver native kernel packets to the specified firmware hart.
+#
+# @hart: Target hart index in the firmware session.
+#
+# @packets: Concatenated 64-byte packets in hexadecimal.
+#
+# Features:
+# @unstable: Firmware integration ABI is experimental.
+#
+# Since: 11.2
+##
+{ 'command': 'x-numen-inject', 'data': { 'hart': 'uint32', 'packets': 'str' },
+  'features': [ 'unstable' ] }

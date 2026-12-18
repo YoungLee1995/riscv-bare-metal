@@ -14,5 +14,5 @@ numen: all
 	./integration/build-bridge.sh
 
 numen-test:
-	./integration/run-demo.sh
+	./integration/run-tests.sh
 endif

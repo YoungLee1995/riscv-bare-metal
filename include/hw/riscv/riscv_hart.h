@@ -44,6 +44,8 @@ struct RISCVHartArrayState {
     uint64_t *rnmi_excpvec;
     /* Optional private memory region for use instead of system memory */
     MemoryRegion *memory;
+    /* Optional per-hart address spaces, set by the board before realize. */
+    MemoryRegion *hart_memory;
     RISCVCPU *harts;
 };
 

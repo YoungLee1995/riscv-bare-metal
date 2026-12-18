@@ -2,17 +2,16 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-: "${NUMEN_ROOT:?Set NUMEN_ROOT to the Numen source checkout}"
-NUMEN_ROOT=$(realpath "$NUMEN_ROOT")
-NUMEN_BUILD=${NUMEN_BUILD:-"$root/build-numen"}
-NUMEN_BUILD=$(realpath -m "$NUMEN_BUILD")
-output=${1:-"$root/build/libnumen_bridge.so"}
-if [ ! -f "$NUMEN_BUILD/libnumen_core.a" ]; then
-    cmake -S "$NUMEN_ROOT" -B "$NUMEN_BUILD" -G Ninja -DNUMEN_WERROR=OFF -DCMAKE_BUILD_TYPE=Release
+NUMEN_ROOT="$root/third_party/numen"
+NUMEN_BUILD=$(realpath -m "${NUMEN_BUILD:-$root/build-numen}")
+build=$(realpath -m "${BUILD_DIR:-$root/build}")
+output=${1:-"$build/libnumen_bridge.so"}
+if [ ! -f "$NUMEN_ROOT/CMakeLists.txt" ] ||
+   [ ! -f "$NUMEN_ROOT/third_party/berkeley-softfloat-3/source/f64_add.c" ]; then
+    git -C "$root" submodule update --init --recursive -- third_party/numen
 fi
-if [ -f "$NUMEN_BUILD/CMakeCache.txt" ]; then
-    cmake --build "$NUMEN_BUILD" --target numen_core numen_softfloat --parallel "${JOBS:-8}"
-fi
+cmake -S "$NUMEN_ROOT" -B "$NUMEN_BUILD" -G Ninja -DNUMEN_WERROR=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build "$NUMEN_BUILD" --target numen_core numen_softfloat --parallel "${JOBS:-8}"
 mkdir -p "$(dirname "$output")"
 ${CXX:-c++} -std=c++17 -O2 -shared -fPIC -pthread -Wall -Wextra \
     -I"$NUMEN_ROOT/include" -I"$NUMEN_ROOT/src" \
